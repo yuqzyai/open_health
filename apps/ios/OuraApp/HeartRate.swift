@@ -366,7 +366,7 @@ struct VitalRangeChart<Bar: VitalRangeBar>: View {
         width: CGFloat,
         height: CGFloat,
         slots: [Double],
-        bySlot: [Double: BucketedHR.Bar],
+        bySlot: [Double: Bar],
         y: (lo: Double, hi: Double, ticks: [Double])
     ) -> some View {
         let slotWidth = width / CGFloat(max(slots.count, 1))
