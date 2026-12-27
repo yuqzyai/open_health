@@ -859,7 +859,7 @@ struct RootView: View {
         }
         .sheet(isPresented: $showProfile) { ProfileSettingsView(profile: s?.profile, onSaved: refreshDerivedData) }
         .sheet(isPresented: $showSleepDebt) { if let debt = s?.sleepDebt { SleepDebtDetail(debt: debt) } }
-        .sheet(item: $vital) { kind in if let s { VitalTrendView(s: s, kind: kind) } }
+        .sheet(item: $vital) { kind in if let s { VitalTrendView(s: s, kind: kind, ring: ring) } }
         #if TORCH
         .environment(\.dayAnalysis, DayAnalysisContext(summary: s,
             isBusy: isRefreshingSummary || ring.busy, refresh: refreshDayAnalysis))

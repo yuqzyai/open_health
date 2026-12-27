@@ -606,6 +606,15 @@ public protocol RingSessionProtocol : AnyObject {
     func factoryReset(keyHex: String, confirmSerial: String) async throws  -> String
     
     /**
+     * Authenticate and stream live beat-to-beat heart rate until [`Self::cancel`].
+     *
+     * Sets daytime HR to `CONNECTED_LIVE` and re-sends that burst every 15 s
+     * (the ring reverts after ~20 s). Always restores `AUTOMATIC` and clears
+     * the live subscription before returning, including on cancel or error.
+     */
+    func liveHr(keyHex: String, listener: LiveHrListener) async throws 
+    
+    /**
      * Pair with a **factory-reset** ring: install a 16-byte app-auth key over the
      * already-connected link and verify it authenticates. This is the on-device
      * equivalent of the desktop `oura pair`, so a ring can be adopted from the phone
@@ -736,6 +745,30 @@ open func factoryReset(keyHex: String, confirmSerial: String)async throws  -> St
             completeFunc: ffi_oura_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_oura_core_rust_future_free_rust_buffer,
             liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeSyncError.lift
+        )
+}
+    
+    /**
+     * Authenticate and stream live beat-to-beat heart rate until [`Self::cancel`].
+     *
+     * Sets daytime HR to `CONNECTED_LIVE` and re-sends that burst every 15 s
+     * (the ring reverts after ~20 s). Always restores `AUTOMATIC` and clears
+     * the live subscription before returning, including on cancel or error.
+     */
+open func liveHr(keyHex: String, listener: LiveHrListener)async throws  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_oura_core_fn_method_ringsession_live_hr(
+                    self.uniffiClonePointer(),
+                    FfiConverterString.lower(keyHex),FfiConverterCallbackInterfaceLiveHrListener.lower(listener)
+                )
+            },
+            pollFunc: ffi_oura_core_rust_future_poll_void,
+            completeFunc: ffi_oura_core_rust_future_complete_void,
+            freeFunc: ffi_oura_core_rust_future_free_void,
+            liftFunc: { $0 },
             errorHandler: FfiConverterTypeSyncError.lift
         )
 }
@@ -1228,6 +1261,138 @@ extension FfiConverterCallbackInterfaceBleWriter : FfiConverter {
 
 
 /**
+ * Swift implements this to receive on-demand live heart-rate updates.
+ * `on_status` is a short machine tag (`auth` / `live`); `on_beat` is one
+ * quality-gated IBI converted to BPM.
+ */
+public protocol LiveHrListener : AnyObject {
+    
+    func onStatus(status: String) 
+    
+    func onBeat(bpm: UInt16, ibiMs: UInt16) 
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceLiveHrListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    static var vtable: UniffiVTableCallbackInterfaceLiveHrListener = UniffiVTableCallbackInterfaceLiveHrListener(
+        onStatus: { (
+            uniffiHandle: UInt64,
+            status: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceLiveHrListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onStatus(
+                     status: try FfiConverterString.lift(status)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        onBeat: { (
+            uniffiHandle: UInt64,
+            bpm: UInt16,
+            ibiMs: UInt16,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            let makeCall = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterCallbackInterfaceLiveHrListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.onBeat(
+                     bpm: try FfiConverterUInt16.lift(bpm),
+                     ibiMs: try FfiConverterUInt16.lift(ibiMs)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            let result = try? FfiConverterCallbackInterfaceLiveHrListener.handleMap.remove(handle: uniffiHandle)
+            if result == nil {
+                print("Uniffi callback interface LiveHrListener: handle missing in uniffiFree")
+            }
+        }
+    )
+}
+
+private func uniffiCallbackInitLiveHrListener() {
+    uniffi_oura_core_fn_init_callback_vtable_livehrlistener(&UniffiCallbackInterfaceLiveHrListener.vtable)
+}
+
+// FfiConverter protocol for callback interfaces
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterCallbackInterfaceLiveHrListener {
+    fileprivate static var handleMap = UniffiHandleMap<LiveHrListener>()
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+extension FfiConverterCallbackInterfaceLiveHrListener : FfiConverter {
+    typealias SwiftType = LiveHrListener
+    typealias FfiType = UInt64
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lift(_ handle: UInt64) throws -> SwiftType {
+        try handleMap.get(handle: handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func lower(_ v: SwiftType) -> UInt64 {
+        return handleMap.insert(obj: v)
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public static func write(_ v: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(v))
+    }
+}
+
+
+
+
+/**
  * Swift implements this to receive sync progress. `stage` is a short machine
  * tag ("auth" / "setup" / "sync"); during "sync", `bytes_left` is the ring's
  * own count of event bytes still to transfer (0 = unknown/finished) and
@@ -1559,6 +1724,42 @@ public func hourlyHrJson(dbPath: String, tzOffset: Int64, days: UInt32) -> Strin
 })
 }
 /**
+ * Heart-rate bars per local-clock slot of `minutes` — the same aggregation as
+ * [`hourly_hr_json`], at 1, 5, 15 or 60 minutes (any divisor of an hour).
+ *
+ * Rows live under `bins` and add `minute` (the slot's start within its hour).
+ * `hourly_hr_json` stays the hourly `hours` contract the existing clients read.
+ *
+ * Returns the JSON string, or `{ "error": "…" }`.
+ */
+public func hrBinsJson(dbPath: String, tzOffset: Int64, days: UInt32, minutes: UInt32) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_oura_core_fn_func_hr_bins_json(
+        FfiConverterString.lower(dbPath),
+        FfiConverterInt64.lower(tzOffset),
+        FfiConverterUInt32.lower(days),
+        FfiConverterUInt32.lower(minutes),$0
+    )
+})
+}
+/**
+ * HRV bars per local-clock slot of `minutes` (5 or 60). Overnight values are the
+ * ring's `hrv_event` RMSSD; daytime values are RMSSD computed from quality-gated
+ * green-LED beats. Rows live under `bins`; `latest` is `{ rmssd_ms, unix }`.
+ *
+ * Returns the JSON string, or `{ "error": "…" }`.
+ */
+public func hrvBinsJson(dbPath: String, tzOffset: Int64, days: UInt32, minutes: UInt32) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_oura_core_fn_func_hrv_bins_json(
+        FfiConverterString.lower(dbPath),
+        FfiConverterInt64.lower(tzOffset),
+        FfiConverterUInt32.lower(days),
+        FfiConverterUInt32.lower(minutes),$0
+    )
+})
+}
+/**
  * A lightweight, model-free summary (device + data-health only) — kept as a fast
  * path / fallback. Returns `{ serials, device, event_counts, total_events, raw_events, decoded_events }`.
  */
@@ -1654,6 +1855,12 @@ private var initializationResult: InitializationResult = {
     if (uniffi_oura_core_checksum_func_hourly_hr_json() != 21410) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_oura_core_checksum_func_hr_bins_json() != 15422) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_oura_core_checksum_func_hrv_bins_json() != 48251) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_oura_core_checksum_func_quick_summary_json() != 3685) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1672,6 +1879,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_oura_core_checksum_method_ringsession_factory_reset() != 9780) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_oura_core_checksum_method_ringsession_live_hr() != 55664) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_oura_core_checksum_method_ringsession_pair() != 40653) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -1687,11 +1897,18 @@ private var initializationResult: InitializationResult = {
     if (uniffi_oura_core_checksum_method_blewriter_write() != 56807) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_oura_core_checksum_method_livehrlistener_on_status() != 37141) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_oura_core_checksum_method_livehrlistener_on_beat() != 24656) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_oura_core_checksum_method_syncprogresslistener_on_progress() != 32063) {
         return InitializationResult.apiChecksumMismatch
     }
 
     uniffiCallbackInitBleWriter()
+    uniffiCallbackInitLiveHrListener()
     uniffiCallbackInitSyncProgressListener()
     return InitializationResult.ok
 }()

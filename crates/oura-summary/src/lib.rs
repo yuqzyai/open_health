@@ -13,6 +13,7 @@
 //! `docs/clients.md`.
 
 pub mod hourly_hr;
+pub mod hrv_bins;
 pub mod research_export;
 pub mod ring_time;
 pub mod sleep_score;

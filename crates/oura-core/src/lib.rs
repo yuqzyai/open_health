@@ -61,6 +61,36 @@ pub fn hourly_hr_json(db_path: String, tz_offset: i64, days: u32) -> String {
     }
 }
 
+/// Heart-rate bars per local-clock slot of `minutes` — the same aggregation as
+/// [`hourly_hr_json`], at 1, 5, 15 or 60 minutes (any divisor of an hour).
+///
+/// Rows live under `bins` and add `minute` (the slot's start within its hour).
+/// `hourly_hr_json` stays the hourly `hours` contract the existing clients read.
+///
+/// Returns the JSON string, or `{ "error": "…" }`.
+#[uniffi::export]
+pub fn hr_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) -> String {
+    match oura_summary::hourly_hr::hr_bins(std::path::Path::new(&db_path), tz_offset, days, minutes)
+    {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
+/// HRV bars per local-clock slot of `minutes` (5 or 60). Overnight values are the
+/// ring's `hrv_event` RMSSD; daytime values are RMSSD computed from quality-gated
+/// green-LED beats. Rows live under `bins`; `latest` is `{ rmssd_ms, unix }`.
+///
+/// Returns the JSON string, or `{ "error": "…" }`.
+#[uniffi::export]
+pub fn hrv_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) -> String {
+    match oura_summary::hrv_bins::hrv_bins(std::path::Path::new(&db_path), tz_offset, days, minutes)
+    {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
 /// Write a clean single-file copy of the database to `dest_path` — the export half of
 /// backup/restore.
 ///
@@ -291,6 +321,15 @@ pub trait BleWriter: Send + Sync {
 #[uniffi::export(callback_interface)]
 pub trait SyncProgressListener: Send + Sync {
     fn on_progress(&self, stage: String, bytes_left: u64, events_synced: u32);
+}
+
+/// Swift implements this to receive on-demand live heart-rate updates.
+/// `on_status` is a short machine tag (`auth` / `live`); `on_beat` is one
+/// quality-gated IBI converted to BPM.
+#[uniffi::export(callback_interface)]
+pub trait LiveHrListener: Send + Sync {
+    fn on_status(&self, status: String);
+    fn on_beat(&self, bpm: u16, ibi_ms: u16);
 }
 
 #[derive(uniffi::Record)]
@@ -614,6 +653,19 @@ impl RingSession {
             result = self.factory_reset_inner(key_hex, confirm_serial) => result,
         }
     }
+
+    /// Authenticate and stream live beat-to-beat heart rate until [`Self::cancel`].
+    ///
+    /// Sets daytime HR to `CONNECTED_LIVE` and re-sends that burst every 15 s
+    /// (the ring reverts after ~20 s). Always restores `AUTOMATIC` and clears
+    /// the live subscription before returning, including on cancel or error.
+    pub async fn live_hr(
+        &self,
+        key_hex: String,
+        listener: Box<dyn LiveHrListener>,
+    ) -> Result<(), SyncError> {
+        self.live_hr_inner(key_hex, listener).await
+    }
 }
 
 impl RingSession {
@@ -730,6 +782,9 @@ impl RingSession {
             .setup_app_stream()
             .await
             .map_err(|e| fail(e.to_string()))?;
+        // Workout HR needs the on-ring step DSP first. Best-effort: a firmware
+        // that answers NOT_SUPPORTED / NOT_AVAILABLE must never fail the sync.
+        enable_automatic_capture(&client, progress.as_ref()).await;
         // Push the phone's clock to the ring so this boot logs a `time_sync` anchor.
         // Without one, a rebooted ring's nights have no bridge to wall-clock time:
         // `time_sync` is the only wall-clock anchor in the event stream, and it is
@@ -847,6 +902,186 @@ impl RingSession {
             next_cursor: outcome.next_cursor,
         })
     }
+
+    async fn live_hr_inner(
+        &self,
+        key_hex: String,
+        listener: Box<dyn LiveHrListener>,
+    ) -> Result<(), SyncError> {
+        let fail = |e: String| SyncError::Failed(e);
+        let key =
+            parse_key(&key_hex).ok_or_else(|| fail("auth key must be 32 hex chars".into()))?;
+        let mut stop = self.stop.subscribe();
+        if let Some(reason) = stop.borrow().clone() {
+            return Err(SyncError::Interrupted { reason });
+        }
+
+        let transport = FfiTransport {
+            tx: self.tx.clone(),
+            writer: self.writer.clone(),
+        };
+        let client = OuraClient::new(transport);
+
+        listener.on_status("auth".into());
+        tokio::select! {
+            biased;
+            _ = stop.changed() => {
+                return Err(SyncError::Interrupted {
+                    reason: stop.borrow().clone().unwrap_or_else(|| "cancelled".into()),
+                });
+            }
+            result = client.authenticate(&key) => {
+                result.map_err(|e| fail(e.to_string()))?;
+            }
+        }
+        // Ring 5 live frames are more reliable after the same stream registration
+        // sync uses. A refusal is not a live-HR failure.
+        let _ = client.setup_app_stream().await;
+
+        let mut rx = client.transport().subscribe();
+        while rx.try_recv().is_ok() {}
+
+        let stream_result: Result<(), SyncError> = async {
+            client
+                .transport()
+                .write(&oura_protocol::protocol::req_stream_subscribe(0x02))
+                .await
+                .map_err(|e| fail(e.to_string()))?;
+            client
+                .transport()
+                .write(&oura_protocol::protocol::req_set_notification(0xbf))
+                .await
+                .map_err(|e| fail(e.to_string()))?;
+            send_live_hr_burst(&client).await?;
+            listener.on_status("live".into());
+
+            let mut next_burst =
+                tokio::time::Instant::now() + oura_link::client::LIVE_HR_BURST_EVERY;
+            loop {
+                if let Some(reason) = stop.borrow().clone() {
+                    return Err(SyncError::Interrupted { reason });
+                }
+                let now = tokio::time::Instant::now();
+                if now >= next_burst {
+                    send_live_hr_burst(&client).await?;
+                    next_burst = now + oura_link::client::LIVE_HR_BURST_EVERY;
+                }
+                let wait = next_burst.saturating_duration_since(now);
+                tokio::select! {
+                    biased;
+                    _ = stop.changed() => {
+                        return Err(SyncError::Interrupted {
+                            reason: stop.borrow().clone().unwrap_or_else(|| "cancelled".into()),
+                        });
+                    }
+                    recv = tokio::time::timeout(wait, rx.recv()) => {
+                        match recv {
+                            Ok(Ok(frame)) => {
+                                if let Some((bpm, ibi_ms)) = parse_live_hr_frame(&frame) {
+                                    listener.on_beat(bpm, ibi_ms);
+                                }
+                            }
+                            Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
+                            Ok(Err(_)) => {
+                                return Err(fail("ring disconnected".into()));
+                            }
+                            Err(_) => {}
+                        }
+                    }
+                }
+            }
+        }
+        .await;
+
+        restore_daytime_hr_automatic(&client).await;
+        stream_result
+    }
+}
+
+/// Best-effort: turn on real steps, then exercise HR, both in automatic mode.
+/// Real steps is the prerequisite; exercise HR is refused without it.
+async fn enable_automatic_capture(
+    client: &OuraClient<FfiTransport>,
+    progress: &dyn SyncProgressListener,
+) {
+    use oura_protocol::protocol::{feature, feature_mode};
+    for (id, name) in [
+        (feature::REAL_STEPS, "real_steps"),
+        (feature::EXERCISE_HR, "exercise_hr"),
+    ] {
+        match client.set_feature_mode(id, feature_mode::AUTOMATIC).await {
+            Ok(()) => progress.on_progress(format!("{name}: automatic"), 0, 0),
+            Err(error) => progress.on_progress(format!("{name}: skipped ({error})"), 0, 0),
+        }
+    }
+}
+
+async fn send_live_hr_burst(client: &OuraClient<FfiTransport>) -> Result<(), SyncError> {
+    use oura_protocol::protocol::{feature, feature_mode, subscription_mode};
+    client
+        .transport()
+        .write(&oura_protocol::protocol::req_set_feature_mode(
+            feature::DAYTIME_HR,
+            feature_mode::CONNECTED_LIVE,
+        ))
+        .await
+        .map_err(|e| SyncError::Failed(e.to_string()))?;
+    client
+        .transport()
+        .write(&oura_protocol::protocol::req_set_feature_subscription(
+            feature::DAYTIME_HR,
+            subscription_mode::LATEST,
+        ))
+        .await
+        .map_err(|e| SyncError::Failed(e.to_string()))?;
+    Ok(())
+}
+
+async fn restore_daytime_hr_automatic(client: &OuraClient<FfiTransport>) {
+    use oura_protocol::protocol::{feature, feature_mode, subscription_mode};
+    let _ = client
+        .set_feature_mode(feature::DAYTIME_HR, feature_mode::AUTOMATIC)
+        .await;
+    let _ = client
+        .set_feature_subscription(feature::DAYTIME_HR, subscription_mode::OFF)
+        .await;
+}
+
+/// Parse a daytime-HR live subscription notification (tag `0x2f`, sub-tag `0x28`).
+/// Same layout `oura-link` uses: 12-bit IBI + 4-bit validity (1 = VALID).
+fn parse_live_hr_frame(frame: &[u8]) -> Option<(u16, u16)> {
+    for packet in oura_protocol::protocol::Packet::parse_many(frame) {
+        if packet.tag != 0x2f || packet.payload.len() < 8 {
+            continue;
+        }
+        // payload: [0]=0x28 [1]=DAYTIME_HR [2]=status [3]=state [4..6]=timeSince [6..8]=IBI
+        if let Some(sample) = live_hr_from_payload(&packet.payload) {
+            return Some(sample);
+        }
+    }
+    // Rings occasionally pad a notification so the declared length disagrees with
+    // the buffer. Fall back to the same absolute offsets oura-link reads.
+    if frame.len() >= 10 && frame[0] == 0x2f && frame[2] == 0x28 {
+        return live_hr_from_payload(&frame[2..]);
+    }
+    None
+}
+
+fn live_hr_from_payload(payload: &[u8]) -> Option<(u16, u16)> {
+    if payload.len() < 8
+        || payload[0] != 0x28
+        || payload[1] != oura_protocol::protocol::feature::DAYTIME_HR
+    {
+        return None;
+    }
+    let lo = payload[6];
+    let hi = payload[7];
+    let ibi_ms = (((hi & 0x0f) as u16) << 8) | lo as u16;
+    let validity = (hi >> 4) & 0x0f;
+    if validity != 1 || !(300..=2000).contains(&ibi_ms) {
+        return None;
+    }
+    Some(((60_000u32 / ibi_ms as u32) as u16, ibi_ms))
 }
 
 fn now_unix() -> u64 {
@@ -1024,6 +1259,53 @@ mod tests {
         ));
         assert!(!is_rejected_history_cursor("BLE link lost mid-batch"));
     }
+
+    #[test]
+    fn parses_valid_live_hr_ibi_frames() {
+        // 2f 0f 28 02 .. IBI 800 ms, validity 1 → 75 bpm. Layout matches oura-link.
+        let ibi: u16 = 800;
+        let packed_hi = 0x10 | ((ibi >> 8) as u8 & 0x0f);
+        let frame = vec![
+            0x2f, 0x0f, 0x28, 0x02, 0x00, 0x00, 0x00, 0x00, (ibi & 0xff) as u8, packed_hi,
+            0, 0, 0, 0, 0, 0, 0,
+        ];
+        assert_eq!(parse_live_hr_frame(&frame), Some((75, 800)));
+
+        let mut invalid = frame.clone();
+        invalid[9] = (ibi >> 8) as u8 & 0x0f; // validity 0
+        assert_eq!(parse_live_hr_frame(&invalid), None);
+
+        let mut short_ibi = frame;
+        short_ibi[8] = 100; // 100 ms is not a plausible beat
+        short_ibi[9] = 0x10;
+        assert_eq!(parse_live_hr_frame(&short_ibi), None);
+    }
+
+    #[tokio::test]
+    async fn live_hr_cancellation_interrupts_auth() {
+        let session = RingSession::new(Box::new(SilentWriter));
+        struct IgnoreLive;
+        impl LiveHrListener for IgnoreLive {
+            fn on_status(&self, _: String) {}
+            fn on_beat(&self, _: u16, _: u16) {}
+        }
+        let running = session.clone();
+        let task = tokio::spawn(async move {
+            running
+                .live_hr(
+                    "0123456789abcdef0123456789abcdef".into(),
+                    Box::new(IgnoreLive),
+                )
+                .await
+        });
+        tokio::task::yield_now().await;
+        session.cancel("stop".into());
+        let result = tokio::time::timeout(std::time::Duration::from_secs(1), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Err(SyncError::Interrupted { reason }) if reason == "stop"));
+    }
 }
 
 #[cfg(test)]
@@ -1059,6 +1341,38 @@ mod raw_event_tests {
         let out = events_json("/nonexistent/oura.db".into(), String::new(), 10);
         let v: serde_json::Value = serde_json::from_str(&out).unwrap();
         assert!(v.get("error").is_some(), "{out}");
+    }
+
+    #[test]
+    fn hr_bins_json_keeps_hourly_contract_and_accepts_fine_buckets() {
+        let dir = std::env::temp_dir().join(format!("oura-core-hr-bins-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("oura.db");
+        let _ = std::fs::remove_file(&db);
+        drop(oura_store::storage::Store::open(db.to_str().unwrap()).unwrap());
+        let path = db.to_str().unwrap().to_string();
+
+        let hourly = hourly_hr_json(path.clone(), 0, 0);
+        let hourly_v: serde_json::Value = serde_json::from_str(&hourly).unwrap();
+        assert!(hourly_v.get("hours").is_some(), "{hourly}");
+        assert!(hourly_v.get("bins").is_none(), "{hourly}");
+
+        for minutes in [1_u32, 5, 60] {
+            let out = hr_bins_json(path.clone(), 0, 0, minutes);
+            let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+            assert_eq!(v["minutes"], minutes, "{out}");
+            assert!(v.get("bins").is_some(), "{out}");
+            assert!(v.get("error").is_none(), "{out}");
+        }
+        let bad = hr_bins_json(path.clone(), 0, 0, 7);
+        let bad_v: serde_json::Value = serde_json::from_str(&bad).unwrap();
+        assert!(bad_v.get("error").is_some(), "{bad}");
+
+        let hrv = hrv_bins_json(path, 0, 0, 5);
+        let hrv_v: serde_json::Value = serde_json::from_str(&hrv).unwrap();
+        assert_eq!(hrv_v["minutes"], 5, "{hrv}");
+        assert!(hrv_v.get("bins").is_some(), "{hrv}");
+        let _ = std::fs::remove_file(&db);
     }
 
     #[test]

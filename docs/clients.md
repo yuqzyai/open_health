@@ -146,6 +146,15 @@ which is why Oura's own app has no per-night HRV trend either.
   export of workouts (add/remove as detections change), sleep stages, heart rate, HRV,
   resting HR, steps, calories, and distance.
 
+### iOS-only for now
+
+- **Heart-rate and HRV detail**: the iOS Heart Rate screen offers `5m | 1h` buckets,
+  matching windows, and on-demand Live HR. The HRV screen uses the same chart with
+  overnight firmware RMSSD plus daytime RMSSD from quality-gated beats. The web
+  dashboard already has finer day-page HR buckets and Live HR; Android still shows
+  the nightly trends only. Sync on iOS also best-effort enables `REAL_STEPS` and
+  `EXERCISE_HR` in automatic mode.
+
 ### Android-specific divergences (deliberate, not bugs)
 
 - **Typography**: iOS uses New York (system serif) and SF Mono. Neither exists on Android, so

@@ -225,7 +225,7 @@ pub fn hr_bins(
 /// sample falls in. Bucketing in local time is what makes "3 am" mean 3 am on the
 /// wearer's wall clock; the key stays UTC so the chart's x-axis needs no second
 /// conversion.
-fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
+pub(crate) fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
     let tz = tz.into().0;
     let local = unix + (crate::offset_seconds(tz)) as f64;
     (local / span as f64).floor() as i64 * span - crate::offset_seconds(tz)
@@ -234,7 +234,7 @@ fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 
 /// `(YYYY-MM-DD, hour)` of a bucket start, in the wearer's local clock. Civil-date
 /// arithmetic from days-since-epoch (Howard Hinnant's algorithm) — no chrono in the
 /// dependency set, including fractional-hour offsets.
-fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
+pub(crate) fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
     let tz = tz.into().0;
     let local = bucket_start_unix + crate::offset_seconds(tz);
     let days = local.div_euclid(86_400);
@@ -425,6 +425,14 @@ mod tests {
         assert!(hr_bins(missing, 0, 0, 7).is_err());
         assert!(hr_bins(missing, 0, 0, 0).is_err());
         assert!(hr_bins(missing, 0, 0, 90).is_err());
+    }
+
+    #[test]
+    fn one_and_five_minute_bins_are_valid_divisors() {
+        assert_eq!(bucket_start(1_789_257_600.0 + 59.0, 3, 60), 1_789_257_600);
+        assert_eq!(bucket_start(1_789_257_600.0 + 60.0, 3, 60), 1_789_257_600 + 60);
+        assert_eq!(bucket_start(1_789_257_600.0 + 299.0, 3, 300), 1_789_257_600);
+        assert_eq!(bucket_start(1_789_257_600.0 + 300.0, 3, 300), 1_789_257_600 + 300);
     }
 
     /// 15-minute slots over a real store: beats split by quarter hour, and a slot
