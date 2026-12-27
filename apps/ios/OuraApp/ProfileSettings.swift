@@ -98,6 +98,7 @@ struct ProfileSettingsView: View {
     @State private var importing = false
     @State private var message: String?
     @ObservedObject private var health = HealthExport.shared
+    @ObservedObject private var notify = NotificationManager.shared
     let onSaved: () -> Void
 
     init(profile: Profile?, onSaved: @escaping () -> Void) {
@@ -152,6 +153,42 @@ struct ProfileSettingsView: View {
                     }
                     .disabled(importing)
                     if let message { Text(message).font(.footnote).foregroundStyle(Obs.ink2) }
+                }
+
+                Section {
+                    Toggle("Morning summary", isOn: Binding(
+                        get: { notify.morningEnabled },
+                        set: { on in
+                            notify.morningEnabled = on
+                            if on { Task { _ = await notify.requestPermissionIfNeeded() } }
+                        }
+                    ))
+                    Toggle("Illness / strain alert", isOn: Binding(
+                        get: { notify.illnessEnabled },
+                        set: { on in
+                            notify.illnessEnabled = on
+                            if on { Task { _ = await notify.requestPermissionIfNeeded() } }
+                        }
+                    ))
+                    Toggle("Low battery alert", isOn: Binding(
+                        get: { notify.batteryEnabled },
+                        set: { on in
+                            notify.batteryEnabled = on
+                            if on { Task { _ = await notify.requestPermissionIfNeeded() } }
+                        }
+                    ))
+                    Picker("Battery threshold", selection: $notify.batteryThreshold) {
+                        Text("20%").tag(20)
+                        Text("25%").tag(25)
+                        Text("30%").tag(30)
+                    }
+                    Button("Send Test Notification") {
+                        Task { await notify.sendTest() }
+                    }
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text("Asked only when you turn a reminder on. Morning summary fires once per completed night after sync. Strain alerts fire at most once a day. Battery reminders wait until the ring charges back above the threshold.")
                 }
 
                 Section {

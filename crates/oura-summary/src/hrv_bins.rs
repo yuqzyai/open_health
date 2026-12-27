@@ -186,7 +186,7 @@ pub fn hrv_bins(
 
 /// RMSSD from one daytime beat event. Quality-gated consecutive IBIs only;
 /// artifact jumps split the run so a motion spike cannot inflate the value.
-fn daytime_rmssd(v: &Value) -> Option<f64> {
+pub(crate) fn daytime_rmssd(v: &Value) -> Option<f64> {
     let samples = quality_ibis(v);
     let mut best: Option<f64> = None;
     let mut run: Vec<f64> = Vec::new();

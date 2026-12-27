@@ -32,6 +32,20 @@ enum Obs {
     static let heartSoft = adaptive(light: 0xe8a39c, dark: 0xf4a39c)
     /// Calm HRV accent: teal/cyan that stays readable on the dark canvas.
     static let hrv = adaptive(light: 0x2a8f8a, dark: 0x5ec8c2)
+    /// Daytime stress curve: restored / relaxed / engaged / stressed.
+    static let restored = adaptive(light: 0x2a8f8a, dark: 0x5ec8c2)
+    static let relaxed = adaptive(light: 0x5b6b7a, dark: 0x8fa0b0)
+    static let engaged = adaptive(light: 0xc4922a, dark: 0xe0b04a)
+    static let stressed = adaptive(light: 0xd4534a, dark: 0xf07167)
+    static func stress(_ state: String) -> Color {
+        switch state {
+        case "restored": return restored
+        case "relaxed": return relaxed
+        case "engaged": return engaged
+        case "stressed": return stressed
+        default: return muted
+        }
+    }
     static let good = adaptive(light: 0x1baf7a, dark: 0x2ec48c)
     static let bad = adaptive(light: 0xeb6834, dark: 0xe07a4a)
     static let alert = adaptive(light: 0xc4472c, dark: 0xe06a4f)

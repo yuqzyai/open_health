@@ -808,6 +808,9 @@ struct RootView: View {
     @State private var showSync = false
     @State private var showProfile = false
     @State private var showSleepDebt = false
+    @State private var showStress = false
+    @State private var showWorkout = false
+    @State private var showTag = false
     @State private var vital: VitalKind?
     @State private var loadGeneration = 0
     @State private var isRefreshingSummary = false
@@ -859,6 +862,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $showProfile) { ProfileSettingsView(profile: s?.profile, onSaved: refreshDerivedData) }
         .sheet(isPresented: $showSleepDebt) { if let debt = s?.sleepDebt { SleepDebtDetail(debt: debt) } }
+        .sheet(isPresented: $showStress) { StressDetailView() }
+        .sheet(isPresented: $showWorkout) { WorkoutModeView(ring: ring, age: s?.profile?.age) }
+        .sheet(isPresented: $showTag) { TagComposer() }
         .sheet(item: $vital) { kind in if let s { VitalTrendView(s: s, kind: kind, ring: ring) } }
         #if TORCH
         .environment(\.dayAnalysis, DayAnalysisContext(summary: s,
@@ -959,6 +965,7 @@ struct RootView: View {
             s = result.summary
             SummaryCache.save(result.summary)
             HealthExport.shared.push(result.summary)
+            NotificationManager.shared.evaluate(summary: result.summary)
         }
         if generation == loadGeneration {
             isRefreshingSummary = false
@@ -1025,6 +1032,7 @@ struct RootView: View {
                         s = full
                         SummaryCache.save(full)
                         HealthExport.shared.push(full)
+                        NotificationManager.shared.evaluate(summary: full)
                     } else if s == nil { s = full }
                     modelProgress.report(generation, full.error == nil ? nil : "Couldn’t refresh data.")
                 } else { modelProgress.report(generation, "Analysis paused") }
@@ -1049,6 +1057,9 @@ struct RootView: View {
                         Text("Open Oura").font(Obs.serif(22)).foregroundStyle(Obs.ink)
                         Text("beta").font(Obs.mono(9, .medium)).tracking(1.2).foregroundStyle(Obs.muted)
                         Spacer()
+                        Button { showTag = true } label: {
+                            Text("+ Tag").font(Obs.mono(12, .medium)).foregroundStyle(Obs.ink2)
+                        }
                         Button { showProfile = true } label: {
                             Image(systemName: "person.crop.circle")
                                 .font(.system(size: 17)).foregroundStyle(Obs.ink2)
@@ -1117,6 +1128,19 @@ struct RootView: View {
                                       detail: latestOxygen.map { latestLabel(date: s.wakeYmd($0)) },
                                       action: { vital = .oxygen })
                         }
+
+                        StressDashboardCard { showStress = true }
+                        Button { showWorkout = true } label: {
+                            HStack {
+                                ObsTag("workout", icon: "figure.run")
+                                Spacer()
+                                Text("live HR zones").font(Obs.mono(11)).foregroundStyle(Obs.muted)
+                                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .obsCard()
 
                         if let debt = s.sleepDebt {
                             ObsRule()

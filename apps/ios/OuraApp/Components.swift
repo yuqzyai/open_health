@@ -299,6 +299,7 @@ struct VitalTrendView: View {
                         // the hour-by-hour range view above the nightly trend.
                         if kind == .heartRate {
                             LiveHeartRateSection(ring: ring)
+                            WorkoutLaunchCard(ring: ring, age: s.profile?.age)
                             HourlyHeartRateSection()
                             ObsTag("nightly resting", icon: "moon.fill")
                         }
@@ -349,7 +350,10 @@ struct VitalTrendView: View {
             }
             .navigationTitle(kind.title)
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { AddTagButton() }
+                ToolbarItem(placement: .topBarTrailing) { Button("Done") { dismiss() } }
+            }
         }
     }
 
@@ -364,6 +368,27 @@ struct VitalTrendView: View {
 
     private func format(_ v: Double) -> String {
         kind.decimals > 0 ? String(format: "%.\(kind.decimals)f", v) : "\(Int(v.rounded()))"
+    }
+}
+
+/// Opens the live workout screen from the Heart Rate detail.
+private struct WorkoutLaunchCard: View {
+    @ObservedObject var ring: RingSync
+    var age: Double?
+    @State private var open = false
+    var body: some View {
+        Button { open = true } label: {
+            HStack {
+                ObsTag("workout", icon: "figure.run")
+                Spacer()
+                Text("live zones").font(Obs.mono(11)).foregroundStyle(Obs.muted)
+                Image(systemName: "chevron.right").font(.system(size: 11)).foregroundStyle(Obs.trace)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .obsCard()
+        .sheet(isPresented: $open) { WorkoutModeView(ring: ring, age: age) }
     }
 }
 

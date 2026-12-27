@@ -91,6 +91,25 @@ pub fn hrv_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) -
     }
 }
 
+/// Daytime stress / recovery bars per local-clock slot of `minutes` (5, 15 or 60).
+/// Each slot carries a `state` (`restored` / `relaxed` / `engaged` / `stressed` /
+/// `activity`) and a continuous `score` in `0..100`, plus window totals and the
+/// personal (or day-1 fallback) baseline.
+///
+/// Returns the JSON string, or `{ "error": "…" }`.
+#[uniffi::export]
+pub fn stress_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) -> String {
+    match oura_summary::stress_bins::stress_bins(
+        std::path::Path::new(&db_path),
+        tz_offset,
+        days,
+        minutes,
+    ) {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
 /// Write a clean single-file copy of the database to `dest_path` — the export half of
 /// backup/restore.
 ///
@@ -1368,10 +1387,19 @@ mod raw_event_tests {
         let bad_v: serde_json::Value = serde_json::from_str(&bad).unwrap();
         assert!(bad_v.get("error").is_some(), "{bad}");
 
-        let hrv = hrv_bins_json(path, 0, 0, 5);
+        let hrv = hrv_bins_json(path.clone(), 0, 0, 5);
         let hrv_v: serde_json::Value = serde_json::from_str(&hrv).unwrap();
         assert_eq!(hrv_v["minutes"], 5, "{hrv}");
         assert!(hrv_v.get("bins").is_some(), "{hrv}");
+
+        let stress = stress_bins_json(path, 0, 1, 15);
+        let stress_v: serde_json::Value = serde_json::from_str(&stress).unwrap();
+        assert_eq!(stress_v["minutes"], 15, "{stress}");
+        assert!(stress_v.get("bins").is_some(), "{stress}");
+        assert!(stress_v.get("totals").is_some(), "{stress}");
+        let bad_stress = stress_bins_json("/nonexistent/oura.db".into(), 0, 1, 7);
+        let bad_stress_v: serde_json::Value = serde_json::from_str(&bad_stress).unwrap();
+        assert!(bad_stress_v.get("error").is_some(), "{bad_stress}");
         let _ = std::fs::remove_file(&db);
     }
 
