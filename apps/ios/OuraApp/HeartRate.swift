@@ -176,8 +176,7 @@ struct HourlyHeartRateSection: View {
             } else {
                 readout
                 HourlyRangeChart(bars: visible, window: window, resolution: resolution, selected: $selected)
-                    .frame(height: 210)
-                axis
+                    .frame(height: 248)
                 stats
             }
         }
@@ -207,22 +206,6 @@ struct HourlyHeartRateSection: View {
                     Text("latest").font(Obs.mono(10)).foregroundStyle(Obs.muted)
                 }
                 Text(Self.stamp(latest.unix)).font(Obs.mono(10)).foregroundStyle(Obs.muted)
-            }
-        }
-    }
-
-    private var axis: some View {
-        HStack {
-            if let first = visible.first {
-                Text(Self.dayLabel(first) + " " + Self.clock(first))
-                    .font(Obs.mono(9)).foregroundStyle(Obs.ink2)
-            }
-            Spacer()
-            Text("touch a bar for that slot").font(Obs.mono(9)).foregroundStyle(Obs.muted)
-            Spacer()
-            if let last = visible.last {
-                Text(Self.dayLabel(last) + " " + Self.clock(last))
-                    .font(Obs.mono(9)).foregroundStyle(Obs.ink2)
             }
         }
     }
@@ -261,105 +244,228 @@ struct HourlyHeartRateSection: View {
     static func clock(_ bar: BucketedHR.Bar) -> String {
         String(format: "%02d:%02d", bar.hour, bar.minute)
     }
+    static func axisStamp(_ unix: Double) -> String {
+        axisFmt.string(from: Date(timeIntervalSince1970: unix))
+    }
+    private static let axisFmt: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "MM-dd HH:mm"; return f
+    }()
 }
 
-/// Range bars on a real-time axis: every slot of the window gets a place, so a gap in
-/// the data is a gap in the chart. Each bar spans that slot's 5th–95th percentile band,
-/// with a tick at the median — where the slot actually sat, undisturbed by one bad beat.
+/// Range capsules on a real-time axis. The plotted x-domain follows the populated
+/// data when that span is shorter than the selected window, so a fresh sync fills
+/// the chart instead of collapsing into a sliver. Axis labels always name that
+/// same domain. Fine buckets over a long window scroll horizontally, starting on
+/// the newest slot, with a readable minimum slot width.
 private struct HourlyRangeChart: View {
     let bars: [BucketedHR.Bar]
     let window: HRWindow
     let resolution: HRResolution
     @Binding var selected: BucketedHR.Bar?
 
-    private var slotCount: Int {
+    private let minSlotWidth: CGFloat = 8
+    private let minFitSeconds: Double = 12 * 60
+
+    private var windowSlotCount: Int {
         max(1, window.hours * 60 / Int(resolution.minutes))
     }
 
-    /// Slot start times: the newest slot anchors the right edge and the window runs
-    /// backwards from it, one slot per bucket whether or not it has beats.
+    /// Slot starts covering the plotted domain, oldest first. Gaps stay empty slots.
     private var slots: [Double] {
-        guard let newest = bars.last?.unix else { return [] }
-        let span = resolution.slotSeconds
-        return (0..<slotCount).map { newest - Double(slotCount - 1 - $0) * span }.sorted()
+        guard let first = bars.first?.unix, let newest = bars.last?.unix else { return [] }
+        let step = resolution.slotSeconds
+        let dataSpan = newest - first + step
+        let windowSpan = Double(window.hours) * 3600
+        let start: Double
+        let end: Double
+        if dataSpan + step < windowSpan {
+            var lo = first - step
+            var hi = newest + step
+            let span = hi - lo + step
+            if span < minFitSeconds {
+                let extra = minFitSeconds - span
+                lo -= (extra / 2 / step).rounded(.down) * step
+                hi += (extra / 2 / step).rounded(.up) * step
+            }
+            start = lo
+            end = hi
+        } else {
+            end = newest
+            start = newest - Double(windowSlotCount - 1) * step
+        }
+        let count = max(1, Int(((end - start) / step).rounded()) + 1)
+        return (0..<count).map { start + Double($0) * step }
+    }
+
+    private var yDomain: (lo: Double, hi: Double, ticks: [Double]) {
+        let rawLo = bars.map(\.low).min() ?? 40
+        let rawHi = bars.map(\.high).max() ?? 120
+        let lo = (floor((rawLo - 4) / 20) * 20)
+        let hi = (ceil((rawHi + 4) / 20) * 20)
+        let top = max(hi, lo + 20)
+        var ticks: [Double] = []
+        var v = lo
+        while v <= top + 0.1 {
+            ticks.append(v)
+            v += 20
+        }
+        return (lo, top, ticks)
     }
 
     var body: some View {
         let bySlot = Dictionary(uniqueKeysWithValues: bars.map { ($0.unix, $0) })
-        let lo = bars.map(\.low).min() ?? 40
-        let hi = bars.map(\.high).max() ?? 120
-        let pad = max(hi - lo, 1) * 0.1
-        let domainLo = lo - pad, domainHi = hi + pad
-        let span = max(domainHi - domainLo, 1e-6)
         let slots = slots
+        let y = yDomain
 
-        HStack(alignment: .top, spacing: 8) {
-            VStack(alignment: .trailing, spacing: 0) {
-                Text("\(Int(domainHi.rounded()))").font(Obs.mono(9)).foregroundStyle(Obs.muted)
-                Spacer()
-                Text("\(Int(((domainLo + domainHi) / 2).rounded()))").font(Obs.mono(9)).foregroundStyle(Obs.muted)
-                Spacer()
-                Text("\(Int(domainLo.rounded()))").font(Obs.mono(9)).foregroundStyle(Obs.muted)
-            }
-            .frame(width: 30)
-
-            GeometryReader { geo in
-                let width = geo.size.width
-                let slotWidth = width / CGFloat(max(slots.count, 1))
-                Canvas { ctx, size in
-                    func y(_ v: Double) -> CGFloat {
-                        size.height * (1 - CGFloat((v - domainLo) / span))
-                    }
-                    for fraction in [0.0, 0.5, 1.0] {
-                        var grid = Path()
-                        let gy = size.height * CGFloat(fraction)
-                        grid.move(to: CGPoint(x: 0, y: gy))
-                        grid.addLine(to: CGPoint(x: size.width, y: gy))
-                        ctx.stroke(grid, with: .color(Obs.trace.opacity(0.4)), lineWidth: 0.5)
-                    }
-                    // midnight rules, so a multi-day window reads as days
-                    for (i, start) in slots.enumerated() where Int(start.rounded()) % 86_400 == midnightOffset {
-                        var rule = Path()
-                        let x = slotWidth * CGFloat(i)
-                        rule.move(to: CGPoint(x: x, y: 0))
-                        rule.addLine(to: CGPoint(x: x, y: size.height))
-                        ctx.stroke(rule, with: .color(Obs.trace), style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
-                    }
-
-                    let barWidth = max(resolution == .h1 ? 1.5 : 0.7, slotWidth * 0.62)
-                    for (i, start) in slots.enumerated() {
-                        guard let bar = bySlot[start] else { continue }
-                        let cx = slotWidth * (CGFloat(i) + 0.5)
-                        let isSelected = selected?.unix == start
-                        let tint = isSelected ? Obs.ink : Obs.chart
-
-                        let top = y(bar.high)
-                        let bottom = y(bar.low)
-                        let rect = CGRect(x: cx - barWidth / 2, y: top,
-                                          width: barWidth, height: max(1.4, bottom - top))
-                        let shape = Path(roundedRect: rect, cornerRadius: min(2.5, barWidth / 2))
-                        ctx.fill(shape, with: .color(tint.opacity(isSelected ? 0.55 : 0.32)))
-
-                        // the median, where a slot spent most of its beats
-                        var tick = Path()
-                        let my = y(bar.median)
-                        tick.move(to: CGPoint(x: cx - barWidth / 2, y: my))
-                        tick.addLine(to: CGPoint(x: cx + barWidth / 2, y: my))
-                        ctx.stroke(tick, with: .color(tint), lineWidth: isSelected ? 2 : 1.4)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                yAxis(y)
+                    .frame(maxHeight: .infinity)
+                GeometryReader { geo in
+                    let needed = CGFloat(max(slots.count, 1)) * minSlotWidth
+                    let scroll = needed > geo.size.width + 0.5
+                    let chartWidth = scroll ? needed : geo.size.width
+                    Group {
+                        if scroll {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                plot(width: chartWidth, height: geo.size.height,
+                                     slots: slots, bySlot: bySlot, y: y)
+                            }
+                            .defaultScrollAnchor(.trailing)
+                        } else {
+                            plot(width: geo.size.width, height: geo.size.height,
+                                 slots: slots, bySlot: bySlot, y: y)
+                        }
                     }
                 }
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { g in
-                            let i = Int(g.location.x / max(slotWidth, 0.001))
-                            guard slots.indices.contains(i) else { return }
-                            selected = bySlot[slots[i]]
-                        }
-                )
-                .accessibilityLabel("Heart rate band, \(bars.count) slots with data")
+            }
+            axisLabels(slots)
+        }
+        .frame(maxHeight: .infinity)
+    }
+
+    private func yAxis(_ y: (lo: Double, hi: Double, ticks: [Double])) -> some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            ForEach(Array(y.ticks.reversed().enumerated()), id: \.offset) { index, tick in
+                Text("\(Int(tick))")
+                    .font(Obs.mono(9))
+                    .foregroundStyle(Obs.muted)
+                    .monospacedDigit()
+                if index < y.ticks.count - 1 { Spacer(minLength: 0) }
             }
         }
+        .frame(width: 28)
+        .padding(.bottom, 0)
+    }
+
+    private func plot(
+        width: CGFloat,
+        height: CGFloat,
+        slots: [Double],
+        bySlot: [Double: BucketedHR.Bar],
+        y: (lo: Double, hi: Double, ticks: [Double])
+    ) -> some View {
+        let slotWidth = width / CGFloat(max(slots.count, 1))
+        let span = max(y.hi - y.lo, 1e-6)
+        return Canvas { ctx, size in
+            func py(_ v: Double) -> CGFloat {
+                size.height * (1 - CGFloat((v - y.lo) / span))
+            }
+            for tick in y.ticks {
+                var grid = Path()
+                let gy = py(tick)
+                grid.move(to: CGPoint(x: 0, y: gy))
+                grid.addLine(to: CGPoint(x: size.width, y: gy))
+                ctx.stroke(grid, with: .color(Obs.trace.opacity(0.55)), lineWidth: 0.6)
+            }
+            for (i, start) in slots.enumerated() where Int(start.rounded()) % 86_400 == midnightOffset {
+                var rule = Path()
+                let x = slotWidth * CGFloat(i)
+                rule.move(to: CGPoint(x: x, y: 0))
+                rule.addLine(to: CGPoint(x: x, y: size.height))
+                ctx.stroke(rule, with: .color(Obs.trace), style: StrokeStyle(lineWidth: 0.6, dash: [3, 3]))
+            }
+
+            let barWidth = min(max(5, slotWidth * 0.58), max(5, slotWidth - 1.5))
+            var run: [(CGFloat, CGFloat)] = []
+            func flushRun() {
+                guard run.count >= 2 else { run.removeAll(); return }
+                var fill = Path()
+                fill.move(to: CGPoint(x: run[0].0, y: size.height))
+                for p in run { fill.addLine(to: CGPoint(x: p.0, y: p.1)) }
+                fill.addLine(to: CGPoint(x: run[run.count - 1].0, y: size.height))
+                fill.closeSubpath()
+                ctx.fill(fill, with: .linearGradient(
+                    Gradient(colors: [Obs.heart.opacity(0.18), Obs.heart.opacity(0.0)]),
+                    startPoint: CGPoint(x: 0, y: 0),
+                    endPoint: CGPoint(x: 0, y: size.height)
+                ))
+                var line = Path()
+                line.move(to: CGPoint(x: run[0].0, y: run[0].1))
+                for p in run.dropFirst() { line.addLine(to: CGPoint(x: p.0, y: p.1)) }
+                ctx.stroke(line, with: .color(Obs.heart), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                run.removeAll()
+            }
+
+            for (i, start) in slots.enumerated() {
+                let cx = slotWidth * (CGFloat(i) + 0.5)
+                guard let bar = bySlot[start] else {
+                    flushRun()
+                    continue
+                }
+                let isSelected = selected?.unix == start
+                let top = py(bar.high)
+                let bottom = py(bar.low)
+                let rect = CGRect(x: cx - barWidth / 2, y: top,
+                                  width: barWidth, height: max(6, bottom - top))
+                let capsule = Path(roundedRect: rect, cornerRadius: barWidth / 2)
+                ctx.fill(capsule, with: .color(Obs.heart.opacity(isSelected ? 0.48 : 0.32)))
+
+                let my = py(bar.median)
+                run.append((cx, my))
+
+                let dot = Path(ellipseIn: CGRect(x: cx - 2.1, y: my - 2.1, width: 4.2, height: 4.2))
+                ctx.fill(dot, with: .color(isSelected ? Obs.ink : Obs.heart))
+            }
+            flushRun()
+
+            if let selected, let i = slots.firstIndex(of: selected.unix) {
+                let cx = slotWidth * (CGFloat(i) + 0.5)
+                var cursor = Path()
+                cursor.move(to: CGPoint(x: cx, y: 0))
+                cursor.addLine(to: CGPoint(x: cx, y: size.height))
+                ctx.stroke(cursor, with: .color(Obs.heart.opacity(0.85)), lineWidth: 1)
+            }
+        }
+        .frame(width: width, height: height)
+        .contentShape(Rectangle())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 0)
+                .onChanged { g in
+                    let i = Int(g.location.x / max(slotWidth, 0.001))
+                    guard slots.indices.contains(i) else { return }
+                    selected = bySlot[slots[i]]
+                }
+        )
+        .accessibilityLabel("Heart rate band, \(bars.count) slots with data")
+    }
+
+    private func axisLabels(_ slots: [Double]) -> some View {
+        HStack {
+            if let first = slots.first {
+                Text(HourlyHeartRateSection.axisStamp(first))
+                    .font(Obs.mono(9)).foregroundStyle(Obs.ink2)
+            }
+            Spacer()
+            Text(selected == nil ? "touch a slot" : " ")
+                .font(Obs.mono(9)).foregroundStyle(Obs.muted)
+            Spacer()
+            if let last = slots.last {
+                Text(HourlyHeartRateSection.axisStamp(last + resolution.slotSeconds))
+                    .font(Obs.mono(9)).foregroundStyle(Obs.ink2)
+            }
+        }
+        .padding(.leading, 36)
     }
 
     /// A local-clock midnight is an exact multiple of a day once the tz offset is

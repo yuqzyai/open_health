@@ -27,6 +27,9 @@ enum Obs {
 
     // Diagrams sit in the same ink family. Status uses the investing-post green/orange.
     static let chart = adaptive(light: 0x6e695f, dark: 0xa8a195)
+    /// Heart-rate coral: range capsules, median line, and the live BPM readout.
+    static let heart = adaptive(light: 0xd4534a, dark: 0xf07167)
+    static let heartSoft = adaptive(light: 0xe8a39c, dark: 0xf4a39c)
     static let good = adaptive(light: 0x1baf7a, dark: 0x2ec48c)
     static let bad = adaptive(light: 0xeb6834, dark: 0xe07a4a)
     static let alert = adaptive(light: 0xc4472c, dark: 0xe06a4f)

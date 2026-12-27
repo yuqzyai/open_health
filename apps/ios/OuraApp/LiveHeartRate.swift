@@ -155,7 +155,9 @@ final class LiveHeartRate: ObservableObject {
                 status = "Checking pairing key…"
             } else if stage == "live" {
                 phase = .streaming
-                status = "Live. Beats appear as the ring detects them."
+                status = bpm == nil
+                    ? "Waiting for first beat…"
+                    : "Live. Beats appear as the ring detects them."
             }
         case .beat(let bpm, let ibi):
             phase = .streaming
@@ -236,18 +238,26 @@ struct LiveHeartRateSection: View {
                 .disabled(ring.busy && !live.active)
             }
 
-            if let bpm = live.bpm {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("\(bpm)")
-                        .font(Obs.mono(34, .medium)).foregroundStyle(Obs.ink).monospacedDigit()
-                    Text("bpm").font(Obs.mono(13)).foregroundStyle(Obs.ink2)
-                    if let ibi = live.ibiMs {
-                        Text("IBI \(ibi) ms").font(Obs.mono(10)).foregroundStyle(Obs.muted)
+            if live.active || live.bpm != nil {
+                HStack(alignment: .center, spacing: 12) {
+                    LiveHeartPulse(beating: live.bpm != nil)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(live.bpm.map(String.init) ?? "—")
+                                .font(Obs.mono(40, .medium))
+                                .foregroundStyle(live.bpm == nil ? Obs.muted : Obs.heart)
+                                .monospacedDigit()
+                            Text("bpm").font(Obs.mono(13)).foregroundStyle(Obs.ink2)
+                        }
+                        if let ibi = live.ibiMs {
+                            Text("IBI \(ibi) ms").font(Obs.mono(10)).foregroundStyle(Obs.muted)
+                        }
                     }
+                    Spacer(minLength: 0)
                 }
             }
 
-            Text(live.status)
+            Text(liveDisplayStatus)
                 .font(Obs.mono(12))
                 .foregroundStyle(liveFailed ? Obs.bad : Obs.ink2)
                 .fixedSize(horizontal: false, vertical: true)
@@ -271,5 +281,31 @@ struct LiveHeartRateSection: View {
     private var liveFailed: Bool {
         if case .failed = live.phase { return true }
         return false
+    }
+
+    private var liveDisplayStatus: String {
+        if live.phase == .streaming, live.bpm == nil {
+            return "Waiting for first beat…"
+        }
+        return live.status
+    }
+}
+
+/// Soft pulse on the live heart while beats are arriving.
+private struct LiveHeartPulse: View {
+    let beating: Bool
+    @State private var pulse = false
+
+    var body: some View {
+        Image(systemName: "heart.fill")
+            .font(.system(size: 28, weight: .semibold))
+            .foregroundStyle(beating ? Obs.heart : Obs.muted)
+            .scaleEffect(beating && pulse ? 1.14 : 1.0)
+            .opacity(beating && pulse ? 1 : 0.82)
+            .animation(beating ? .easeInOut(duration: 0.55).repeatForever(autoreverses: true) : .default,
+                       value: pulse)
+            .onAppear { pulse = beating }
+            .onChange(of: beating) { _, on in pulse = on }
+            .accessibilityHidden(true)
     }
 }
