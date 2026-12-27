@@ -831,6 +831,8 @@ internal open class UniffiVTableCallbackInterfaceSyncProgressListener(
 
 
 
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -892,6 +894,8 @@ internal interface UniffiLib : Library {
     fun uniffi_oura_core_fn_func_hourly_hr_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_hr_bins_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,`minutes`: Int,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_oura_core_fn_func_hrv_bins_json(`dbPath`: RustBuffer.ByValue,`tzOffset`: Long,`days`: Int,`minutes`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_oura_core_fn_func_quick_summary_json(`dbPath`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1029,6 +1033,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_oura_core_checksum_func_hr_bins_json(
     ): Short
+    fun uniffi_oura_core_checksum_func_hrv_bins_json(
+    ): Short
     fun uniffi_oura_core_checksum_func_quick_summary_json(
     ): Short
     fun uniffi_oura_core_checksum_func_research_export(
@@ -1098,6 +1104,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_hr_bins_json() != 15422.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_oura_core_checksum_func_hrv_bins_json() != 48251.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_oura_core_checksum_func_quick_summary_json() != 3685.toShort()) {
@@ -2644,6 +2653,22 @@ public object FfiConverterSequenceString: FfiConverterRustBuffer<List<kotlin.Str
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_oura_core_fn_func_hr_bins_json(
+        FfiConverterString.lower(`dbPath`),FfiConverterLong.lower(`tzOffset`),FfiConverterUInt.lower(`days`),FfiConverterUInt.lower(`minutes`),_status)
+}
+    )
+    }
+    
+
+        /**
+         * HRV bars per local-clock slot of `minutes` (5 or 60). Overnight values are the
+         * ring's `hrv_event` RMSSD; daytime values are RMSSD computed from quality-gated
+         * green-LED beats. Rows live under `bins`; `latest` is `{ rmssd_ms, unix }`.
+         *
+         * Returns the JSON string, or `{ "error": "…" }`.
+         */ fun `hrvBinsJson`(`dbPath`: kotlin.String, `tzOffset`: kotlin.Long, `days`: kotlin.UInt, `minutes`: kotlin.UInt): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_oura_core_fn_func_hrv_bins_json(
         FfiConverterString.lower(`dbPath`),FfiConverterLong.lower(`tzOffset`),FfiConverterUInt.lower(`days`),FfiConverterUInt.lower(`minutes`),_status)
 }
     )

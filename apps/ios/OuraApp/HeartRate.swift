@@ -76,11 +76,19 @@ enum BucketedHR {
     }
 }
 
+protocol VitalRangeBar: Identifiable {
+    var unix: Double { get }
+    var low: Double { get }
+    var high: Double { get }
+    var median: Double { get }
+}
+
+extension BucketedHR.Bar: VitalRangeBar {}
+
 enum HRResolution: String, CaseIterable {
-    case m1 = "1m", m5 = "5m", h1 = "1h"
+    case m5 = "5m", h1 = "1h"
     var minutes: UInt32 {
         switch self {
-        case .m1: return 1
         case .m5: return 5
         case .h1: return 60
         }
@@ -88,18 +96,11 @@ enum HRResolution: String, CaseIterable {
     var slotSeconds: Double { Double(minutes) * 60 }
     var windows: [HRWindow] {
         switch self {
-        case .m1: return [.h1, .h6, .h24, .h48, .h72]
         case .m5: return [.h1, .h6, .h24, .h48, .h72]
         case .h1: return [.h24, .h48, .h72, .d7]
         }
     }
-    var defaultWindow: HRWindow {
-        switch self {
-        case .m1: return .h6
-        case .m5: return .h24
-        case .h1: return .h24
-        }
-    }
+    var defaultWindow: HRWindow { .h24 }
 }
 
 enum HRWindow: String, CaseIterable {
@@ -175,7 +176,9 @@ struct HourlyHeartRateSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 readout
-                HourlyRangeChart(bars: visible, window: window, resolution: resolution, selected: $selected)
+                VitalRangeChart(bars: visible, windowHours: window.hours,
+                                slotSeconds: resolution.slotSeconds, accent: Obs.heart,
+                                selected: $selected)
                     .frame(height: 248)
                 stats
             }
@@ -257,25 +260,26 @@ struct HourlyHeartRateSection: View {
 /// the chart instead of collapsing into a sliver. Axis labels always name that
 /// same domain. Fine buckets over a long window scroll horizontally, starting on
 /// the newest slot, with a readable minimum slot width.
-private struct HourlyRangeChart: View {
-    let bars: [BucketedHR.Bar]
-    let window: HRWindow
-    let resolution: HRResolution
-    @Binding var selected: BucketedHR.Bar?
+struct VitalRangeChart<Bar: VitalRangeBar>: View {
+    let bars: [Bar]
+    let windowHours: Int
+    let slotSeconds: Double
+    let accent: Color
+    @Binding var selected: Bar?
 
     private let minSlotWidth: CGFloat = 8
     private let minFitSeconds: Double = 12 * 60
 
     private var windowSlotCount: Int {
-        max(1, window.hours * 60 / Int(resolution.minutes))
+        max(1, Int((Double(windowHours) * 3600 / slotSeconds).rounded()))
     }
 
     /// Slot starts covering the plotted domain, oldest first. Gaps stay empty slots.
     private var slots: [Double] {
         guard let first = bars.first?.unix, let newest = bars.last?.unix else { return [] }
-        let step = resolution.slotSeconds
+        let step = slotSeconds
         let dataSpan = newest - first + step
-        let windowSpan = Double(window.hours) * 3600
+        let windowSpan = Double(windowHours) * 3600
         let start: Double
         let end: Double
         if dataSpan + step < windowSpan {
@@ -396,14 +400,14 @@ private struct HourlyRangeChart: View {
                 fill.addLine(to: CGPoint(x: run[run.count - 1].0, y: size.height))
                 fill.closeSubpath()
                 ctx.fill(fill, with: .linearGradient(
-                    Gradient(colors: [Obs.heart.opacity(0.18), Obs.heart.opacity(0.0)]),
+                    Gradient(colors: [accent.opacity(0.18), accent.opacity(0.0)]),
                     startPoint: CGPoint(x: 0, y: 0),
                     endPoint: CGPoint(x: 0, y: size.height)
                 ))
                 var line = Path()
                 line.move(to: CGPoint(x: run[0].0, y: run[0].1))
                 for p in run.dropFirst() { line.addLine(to: CGPoint(x: p.0, y: p.1)) }
-                ctx.stroke(line, with: .color(Obs.heart), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
+                ctx.stroke(line, with: .color(accent), style: StrokeStyle(lineWidth: 1.6, lineJoin: .round))
                 run.removeAll()
             }
 
@@ -419,13 +423,13 @@ private struct HourlyRangeChart: View {
                 let rect = CGRect(x: cx - barWidth / 2, y: top,
                                   width: barWidth, height: max(6, bottom - top))
                 let capsule = Path(roundedRect: rect, cornerRadius: barWidth / 2)
-                ctx.fill(capsule, with: .color(Obs.heart.opacity(isSelected ? 0.48 : 0.32)))
+                ctx.fill(capsule, with: .color(accent.opacity(isSelected ? 0.48 : 0.32)))
 
                 let my = py(bar.median)
                 run.append((cx, my))
 
                 let dot = Path(ellipseIn: CGRect(x: cx - 2.1, y: my - 2.1, width: 4.2, height: 4.2))
-                ctx.fill(dot, with: .color(isSelected ? Obs.ink : Obs.heart))
+                ctx.fill(dot, with: .color(isSelected ? Obs.ink : accent))
             }
             flushRun()
 
@@ -434,7 +438,7 @@ private struct HourlyRangeChart: View {
                 var cursor = Path()
                 cursor.move(to: CGPoint(x: cx, y: 0))
                 cursor.addLine(to: CGPoint(x: cx, y: size.height))
-                ctx.stroke(cursor, with: .color(Obs.heart.opacity(0.85)), lineWidth: 1)
+                ctx.stroke(cursor, with: .color(accent.opacity(0.85)), lineWidth: 1)
             }
         }
         .frame(width: width, height: height)
@@ -461,7 +465,7 @@ private struct HourlyRangeChart: View {
                 .font(Obs.mono(9)).foregroundStyle(Obs.muted)
             Spacer()
             if let last = slots.last {
-                Text(HourlyHeartRateSection.axisStamp(last + resolution.slotSeconds))
+                Text(HourlyHeartRateSection.axisStamp(last + slotSeconds))
                     .font(Obs.mono(9)).foregroundStyle(Obs.ink2)
             }
         }

@@ -225,7 +225,7 @@ pub fn hr_bins(
 /// sample falls in. Bucketing in local time is what makes "3 am" mean 3 am on the
 /// wearer's wall clock; the key stays UTC so the chart's x-axis needs no second
 /// conversion.
-fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
+pub(crate) fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 {
     let tz = tz.into().0;
     let local = unix + (crate::offset_seconds(tz)) as f64;
     (local / span as f64).floor() as i64 * span - crate::offset_seconds(tz)
@@ -234,7 +234,7 @@ fn bucket_start(unix: f64, tz: impl Into<crate::OffsetHours>, span: i64) -> i64 
 /// `(YYYY-MM-DD, hour)` of a bucket start, in the wearer's local clock. Civil-date
 /// arithmetic from days-since-epoch (Howard Hinnant's algorithm) — no chrono in the
 /// dependency set, including fractional-hour offsets.
-fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
+pub(crate) fn local_ymd_hour(bucket_start_unix: i64, tz: impl Into<crate::OffsetHours>) -> (String, i64) {
     let tz = tz.into().0;
     let local = bucket_start_unix + crate::offset_seconds(tz);
     let days = local.div_euclid(86_400);

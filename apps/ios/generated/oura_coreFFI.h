@@ -405,6 +405,11 @@ RustBuffer uniffi_oura_core_fn_func_hourly_hr_json(RustBuffer db_path, int64_t t
 RustBuffer uniffi_oura_core_fn_func_hr_bins_json(RustBuffer db_path, int64_t tz_offset, uint32_t days, uint32_t minutes, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_HRV_BINS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_HRV_BINS_JSON
+RustBuffer uniffi_oura_core_fn_func_hrv_bins_json(RustBuffer db_path, int64_t tz_offset, uint32_t days, uint32_t minutes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_QUICK_SUMMARY_JSON
 #define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_QUICK_SUMMARY_JSON
 RustBuffer uniffi_oura_core_fn_func_quick_summary_json(RustBuffer db_path, RustCallStatus *_Nonnull out_status
@@ -750,6 +755,12 @@ uint16_t uniffi_oura_core_checksum_func_hourly_hr_json(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_HR_BINS_JSON
 #define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_HR_BINS_JSON
 uint16_t uniffi_oura_core_checksum_func_hr_bins_json(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_HRV_BINS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_HRV_BINS_JSON
+uint16_t uniffi_oura_core_checksum_func_hrv_bins_json(void
     
 );
 #endif

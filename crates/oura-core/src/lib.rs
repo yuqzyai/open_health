@@ -77,6 +77,20 @@ pub fn hr_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) ->
     }
 }
 
+/// HRV bars per local-clock slot of `minutes` (5 or 60). Overnight values are the
+/// ring's `hrv_event` RMSSD; daytime values are RMSSD computed from quality-gated
+/// green-LED beats. Rows live under `bins`; `latest` is `{ rmssd_ms, unix }`.
+///
+/// Returns the JSON string, or `{ "error": "…" }`.
+#[uniffi::export]
+pub fn hrv_bins_json(db_path: String, tz_offset: i64, days: u32, minutes: u32) -> String {
+    match oura_summary::hrv_bins::hrv_bins(std::path::Path::new(&db_path), tz_offset, days, minutes)
+    {
+        Ok(v) => v.to_string(),
+        Err(e) => json!({ "error": e.to_string() }).to_string(),
+    }
+}
+
 /// Write a clean single-file copy of the database to `dest_path` — the export half of
 /// backup/restore.
 ///
@@ -1350,9 +1364,14 @@ mod raw_event_tests {
             assert!(v.get("bins").is_some(), "{out}");
             assert!(v.get("error").is_none(), "{out}");
         }
-        let bad = hr_bins_json(path, 0, 0, 7);
+        let bad = hr_bins_json(path.clone(), 0, 0, 7);
         let bad_v: serde_json::Value = serde_json::from_str(&bad).unwrap();
         assert!(bad_v.get("error").is_some(), "{bad}");
+
+        let hrv = hrv_bins_json(path, 0, 0, 5);
+        let hrv_v: serde_json::Value = serde_json::from_str(&hrv).unwrap();
+        assert_eq!(hrv_v["minutes"], 5, "{hrv}");
+        assert!(hrv_v.get("bins").is_some(), "{hrv}");
         let _ = std::fs::remove_file(&db);
     }
 

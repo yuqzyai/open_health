@@ -1743,6 +1743,23 @@ public func hrBinsJson(dbPath: String, tzOffset: Int64, days: UInt32, minutes: U
 })
 }
 /**
+ * HRV bars per local-clock slot of `minutes` (5 or 60). Overnight values are the
+ * ring's `hrv_event` RMSSD; daytime values are RMSSD computed from quality-gated
+ * green-LED beats. Rows live under `bins`; `latest` is `{ rmssd_ms, unix }`.
+ *
+ * Returns the JSON string, or `{ "error": "…" }`.
+ */
+public func hrvBinsJson(dbPath: String, tzOffset: Int64, days: UInt32, minutes: UInt32) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_oura_core_fn_func_hrv_bins_json(
+        FfiConverterString.lower(dbPath),
+        FfiConverterInt64.lower(tzOffset),
+        FfiConverterUInt32.lower(days),
+        FfiConverterUInt32.lower(minutes),$0
+    )
+})
+}
+/**
  * A lightweight, model-free summary (device + data-health only) — kept as a fast
  * path / fallback. Returns `{ serials, device, event_counts, total_events, raw_events, decoded_events }`.
  */
@@ -1839,6 +1856,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_oura_core_checksum_func_hr_bins_json() != 15422) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_oura_core_checksum_func_hrv_bins_json() != 48251) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_oura_core_checksum_func_quick_summary_json() != 3685) {

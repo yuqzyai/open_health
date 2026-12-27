@@ -302,6 +302,10 @@ struct VitalTrendView: View {
                             HourlyHeartRateSection()
                             ObsTag("nightly resting", icon: "moon.fill")
                         }
+                        if kind == .hrv {
+                            HourlyHRVSection()
+                            ObsTag("nightly", icon: "moon.fill")
+                        }
                         Picker("Period", selection: $period) {
                             ForEach(VitalPeriod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                         }
