@@ -263,6 +263,7 @@ private enum YMD {
 struct VitalTrendView: View {
     let s: Summary
     let kind: VitalKind
+    @ObservedObject var ring: RingSync
     @Environment(\.dismiss) private var dismiss
     @State private var period: VitalPeriod = .d30
 
@@ -297,6 +298,7 @@ struct VitalTrendView: View {
                         // Heart rate is the one vital with all-day coverage, so it gets
                         // the hour-by-hour range view above the nightly trend.
                         if kind == .heartRate {
+                            LiveHeartRateSection(ring: ring)
                             HourlyHeartRateSection()
                             ObsTag("nightly resting", icon: "moon.fill")
                         }

@@ -438,7 +438,7 @@ enum VitalKind: String, Identifiable, CaseIterable {
     var caption: String {
         switch self {
         case .hrv: return "RMSSD from the longest sleep of each morning"
-        case .heartRate: return "Hour by hour from the beats the ring recorded, plus the nightly minimum resting rate"
+        case .heartRate: return "Beats the ring recorded, bucketed from one minute to one hour, plus the nightly minimum resting rate"
         case .temp: return "Nightly skin temperature"
         case .oxygen: return "Nightly average blood oxygen"
         }

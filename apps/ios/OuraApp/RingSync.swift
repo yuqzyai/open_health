@@ -383,7 +383,7 @@ final class RingSync: ObservableObject {
     /// data is sitting half-transferred on the ring, so resume eagerly with the
     /// retry loop instead of silently giving up.
     func syncAutomaticallyIfNeeded(now: Date = Date()) async -> SyncReport? {
-        guard WorkCoordinator.shared.available, !busy, let key = Keychain.loadKey() else { return nil }
+        guard WorkCoordinator.shared.available, !busy, !LiveHeartRate.shared.active, let key = Keychain.loadKey() else { return nil }
         let resuming = hasIncompleteSync
         if !resuming,
            let successful = lastSuccessfulSyncAt,
@@ -474,6 +474,9 @@ final class RingSync: ObservableObject {
         UserDefaults.standard.string(forKey: Self.preferredPeripheralKey).flatMap(UUID.init(uuidString:))
     }
 
+    /// Last ring this phone synced, so live heart rate can skip a blind scan.
+    var preferredPeripheralIDForLink: UUID? { preferredPeripheralID }
+
     private func rememberPeripheral(_ id: UUID?) {
         guard let id else { return }
         UserDefaults.standard.set(id.uuidString, forKey: Self.preferredPeripheralKey)
@@ -493,7 +496,7 @@ final class RingSync: ObservableObject {
     /// Only proceeds when the ring that answers reports `confirmSerial`, so this cannot
     /// wipe someone else's ring sitting on the same charger.
     func factoryReset(keyHex: String, confirmSerial: String) async -> Bool {
-        guard !busy else { return false }
+        guard !busy, !LiveHeartRate.shared.active else { return false }
         guard WorkCoordinator.shared.available else { status = "paused — open the app to reset"; return false }
         connectionIssue = nil
         busy = true
@@ -556,7 +559,7 @@ final class RingSync: ObservableObject {
     /// `existingKeyHex` re-installs a key you already hold instead of minting one.
     /// A ring that still holds a key rejects this; reset it first.
     func pair(existingKeyHex: String? = nil) async -> String? {
-        guard !busy else { return nil }
+        guard !busy, !LiveHeartRate.shared.active else { return nil }
         guard WorkCoordinator.shared.available else { status = "paused — open the app to pair"; return nil }
         connectionIssue = nil
         busy = true
@@ -621,6 +624,10 @@ final class RingSync: ObservableObject {
     @discardableResult
     func run(keyHex: String, maxAttempts: Int = 6, source: String = "manual") async -> SyncReport? {
         guard !busy else { return nil }
+        guard !LiveHeartRate.shared.active else {
+            status = "Stop live heart rate before syncing."
+            return nil
+        }
         connectionIssue = nil
         lastReport = nil   // clear any prior success so a failed retry isn't read as one
         lastProgressBytes = nil

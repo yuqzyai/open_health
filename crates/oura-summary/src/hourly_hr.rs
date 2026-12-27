@@ -427,6 +427,14 @@ mod tests {
         assert!(hr_bins(missing, 0, 0, 90).is_err());
     }
 
+    #[test]
+    fn one_and_five_minute_bins_are_valid_divisors() {
+        assert_eq!(bucket_start(1_789_257_600.0 + 59.0, 3, 60), 1_789_257_600);
+        assert_eq!(bucket_start(1_789_257_600.0 + 60.0, 3, 60), 1_789_257_600 + 60);
+        assert_eq!(bucket_start(1_789_257_600.0 + 299.0, 3, 300), 1_789_257_600);
+        assert_eq!(bucket_start(1_789_257_600.0 + 300.0, 3, 300), 1_789_257_600 + 300);
+    }
+
     /// 15-minute slots over a real store: beats split by quarter hour, and a slot
     /// built only from the firmware's 5-minute averages says so.
     #[test]
