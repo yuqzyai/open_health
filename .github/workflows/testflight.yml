@@ -51,7 +51,7 @@ permissions:
 
 jobs:
   archive-upload:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 60
     env:
       KEY_ID: ${{ secrets.APPSTORE_CONNECT_KEY_ID }}
