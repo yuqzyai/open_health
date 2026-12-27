@@ -1799,6 +1799,24 @@ public func rmssd(ibiMs: [UInt16]) -> Double {
 })
 }
 /**
+ * Daytime stress / recovery bars per local-clock slot of `minutes` (5, 15 or 60).
+ * Each slot carries a `state` (`restored` / `relaxed` / `engaged` / `stressed` /
+ * `activity`) and a continuous `score` in `0..100`, plus window totals and the
+ * personal (or day-1 fallback) baseline.
+ *
+ * Returns the JSON string, or `{ "error": "…" }`.
+ */
+public func stressBinsJson(dbPath: String, tzOffset: Int64, days: UInt32, minutes: UInt32) -> String {
+    return try!  FfiConverterString.lift(try! rustCall() {
+    uniffi_oura_core_fn_func_stress_bins_json(
+        FfiConverterString.lower(dbPath),
+        FfiConverterInt64.lower(tzOffset),
+        FfiConverterUInt32.lower(days),
+        FfiConverterUInt32.lower(minutes),$0
+    )
+})
+}
+/**
  * The full dashboard summary — the SAME `build_summary()` JSON the web client
  * renders, computed from the synced SQLite DB. `tz_offset` is hours from UTC.
  *
@@ -1868,6 +1886,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_oura_core_checksum_func_rmssd() != 51404) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_oura_core_checksum_func_stress_bins_json() != 11508) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_oura_core_checksum_func_summary_json() != 27782) {

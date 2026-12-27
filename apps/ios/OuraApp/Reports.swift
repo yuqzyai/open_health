@@ -1440,6 +1440,7 @@ struct DayReportView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityAddTraits(.updatesFrequently)
                         }
+                        DayTagsCard(day: day)
                         if tab == .sleep { SleepReport(s: analysis?.summary ?? s, day: day) }
                         else { ActivityReport(s: analysis?.summary ?? s, day: day) }
                     }

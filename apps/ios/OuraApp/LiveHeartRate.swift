@@ -235,7 +235,7 @@ struct LiveHeartRateSection: View {
                 }
                 .font(Obs.mono(13, .medium))
                 .foregroundStyle(Obs.ink)
-                .disabled(ring.busy && !live.active)
+                .disabled((ring.busy && !live.active) || WorkoutSessionController.shared.active)
             }
 
             if live.active || live.bpm != nil {
@@ -269,9 +269,13 @@ struct LiveHeartRateSection: View {
             }
         }
         .obsCard()
-        .onDisappear { if live.active { live.stop(reason: "left view") } }
+        .onDisappear {
+            if live.active && !WorkoutSessionController.shared.active {
+                live.stop(reason: "left view")
+            }
+        }
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active, live.active {
+            if phase != .active, live.active, !WorkoutSessionController.shared.active {
                 WorkCoordinator.shared.beginCleanup()
                 live.stop(reason: "background")
             }

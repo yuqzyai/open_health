@@ -129,6 +129,8 @@ struct HourlyHeartRateSection: View {
     @State private var result = BucketedHR.Result()
     @State private var loading = true
     @State private var selected: BucketedHR.Bar?
+    @State private var composing = false
+    @ObservedObject private var tags = TagStore.shared
 
     private var slotCount: Int {
         max(1, window.hours * 60 / Int(resolution.minutes))
@@ -178,13 +180,25 @@ struct HourlyHeartRateSection: View {
                 readout
                 VitalRangeChart(bars: visible, windowHours: window.hours,
                                 slotSeconds: resolution.slotSeconds, accent: Obs.heart,
-                                selected: $selected)
+                                selected: $selected, pins: visiblePins)
                     .frame(height: 248)
+                TagStrip(tags: visibleTags, onAdd: { composing = true })
                 stats
             }
         }
         .obsCard()
+        .sheet(isPresented: $composing) { TagComposer() }
         .task { reload() }
+    }
+
+    private var visiblePins: [ChartPin] {
+        guard let first = visible.first?.unix, let last = visible.last?.unix else { return [] }
+        return tags.pins(from: first, to: last + resolution.slotSeconds)
+    }
+
+    private var visibleTags: [DayTag] {
+        guard let first = visible.first?.unix, let last = visible.last?.unix else { return [] }
+        return tags.tags(from: first, to: last + resolution.slotSeconds)
     }
 
     /// Either the slot you are touching, or the latest reading when nothing is held.
@@ -199,6 +213,11 @@ struct HourlyHeartRateSection: View {
                 Text("\(Self.dayLabel(bar)) · \(Self.clock(bar)) · median \(Int(bar.median.rounded())) · range \(Int(bar.min.rounded()))–\(Int(bar.max.rounded())) · \(bar.count) beats")
                     .font(Obs.mono(10)).foregroundStyle(Obs.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                let near = tags.nearby(unix: bar.unix + resolution.slotSeconds / 2)
+                if !near.isEmpty {
+                    Text(near.map(\.label).joined(separator: " · "))
+                        .font(Obs.mono(11)).foregroundStyle(Obs.ink2)
+                }
             }
         } else if let latest = result.latest {
             VStack(alignment: .leading, spacing: 4) {
@@ -266,6 +285,7 @@ struct VitalRangeChart<Bar: VitalRangeBar>: View {
     let slotSeconds: Double
     let accent: Color
     @Binding var selected: Bar?
+    var pins: [ChartPin] = []
 
     private let minSlotWidth: CGFloat = 8
     private let minFitSeconds: Double = 12 * 60
@@ -432,6 +452,19 @@ struct VitalRangeChart<Bar: VitalRangeBar>: View {
                 ctx.fill(dot, with: .color(isSelected ? Obs.ink : accent))
             }
             flushRun()
+
+            if let first = slots.first, let last = slots.last {
+                for pin in pins where pin.unix >= first && pin.unix <= last + slotSeconds {
+                    let frac = (pin.unix - first) / max(last + slotSeconds - first, 1)
+                    let x = CGFloat(frac) * size.width
+                    var mark = Path()
+                    mark.move(to: CGPoint(x: x, y: 0))
+                    mark.addLine(to: CGPoint(x: x, y: 10))
+                    ctx.stroke(mark, with: .color(Obs.ink), lineWidth: 1.2)
+                    ctx.fill(Path(ellipseIn: CGRect(x: x - 2.5, y: 0, width: 5, height: 5)),
+                             with: .color(Obs.ink))
+                }
+            }
 
             if let selected, let i = slots.firstIndex(of: selected.unix) {
                 let cx = slotWidth * (CGFloat(i) + 0.5)

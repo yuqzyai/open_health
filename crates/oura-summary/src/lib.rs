@@ -17,6 +17,7 @@ pub mod hrv_bins;
 pub mod research_export;
 pub mod ring_time;
 pub mod sleep_score;
+pub mod stress_bins;
 pub mod symptoms;
 
 /// An unanchored ring-clock epoch at least this long is worth a warning.

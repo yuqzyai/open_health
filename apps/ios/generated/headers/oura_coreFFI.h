@@ -425,6 +425,11 @@ RustBuffer uniffi_oura_core_fn_func_research_export(RustBuffer db_path, double s
 double uniffi_oura_core_fn_func_rmssd(RustBuffer ibi_ms, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_STRESS_BINS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_STRESS_BINS_JSON
+RustBuffer uniffi_oura_core_fn_func_stress_bins_json(RustBuffer db_path, int64_t tz_offset, uint32_t days, uint32_t minutes, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_SUMMARY_JSON
 #define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_FN_FUNC_SUMMARY_JSON
 RustBuffer uniffi_oura_core_fn_func_summary_json(RustBuffer db_path, int64_t tz_offset, RustCallStatus *_Nonnull out_status
@@ -779,6 +784,12 @@ uint16_t uniffi_oura_core_checksum_func_research_export(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_RMSSD
 #define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_RMSSD
 uint16_t uniffi_oura_core_checksum_func_rmssd(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_STRESS_BINS_JSON
+#define UNIFFI_FFIDEF_UNIFFI_OURA_CORE_CHECKSUM_FUNC_STRESS_BINS_JSON
+uint16_t uniffi_oura_core_checksum_func_stress_bins_json(void
     
 );
 #endif

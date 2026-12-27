@@ -383,7 +383,7 @@ final class RingSync: ObservableObject {
     /// data is sitting half-transferred on the ring, so resume eagerly with the
     /// retry loop instead of silently giving up.
     func syncAutomaticallyIfNeeded(now: Date = Date()) async -> SyncReport? {
-        guard WorkCoordinator.shared.available, !busy, !LiveHeartRate.shared.active, let key = Keychain.loadKey() else { return nil }
+        guard WorkCoordinator.shared.available, !busy, !LiveHeartRate.shared.active, !WorkoutSessionController.shared.active, let key = Keychain.loadKey() else { return nil }
         let resuming = hasIncompleteSync
         if !resuming,
            let successful = lastSuccessfulSyncAt,

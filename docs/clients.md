@@ -154,6 +154,10 @@ which is why Oura's own app has no per-night HRV trend either.
   dashboard already has finer day-page HR buckets and Live HR; Android still shows
   the nightly trends only. Sync on iOS also best-effort enables `REAL_STEPS` and
   `EXERCISE_HR` in automatic mode.
+- **Daytime stress, live workout zones, tags, and local notifications**: iOS-only
+  for now. Stress slots come from `oura-summary::stress_bins` / `stress_bins_json`;
+  the other three are on-device UI (live HR zones, `tags.json`, UserNotifications).
+  Web and Android still show the nightly trends only.
 
 ### Android-specific divergences (deliberate, not bugs)
 
