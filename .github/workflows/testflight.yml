@@ -150,7 +150,7 @@ jobs:
           <dict>
             <key>method</key><string>app-store-connect</string>
             <key>destination</key><string>$DEST</string>
-            <key>teamID</key><string>BQ6Z84B8L5</string>
+            <key>teamID</key><string>5CSVLF7BHN</string>
             <key>signingStyle</key><string>automatic</string>
             <key>uploadSymbols</key><true/>
             <key>manageAppVersionAndBuildNumber</key><false/>
